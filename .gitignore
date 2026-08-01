@@ -1,0 +1,13 @@
+*.key
+*.tpmap
+*.mgw
+!source/model.mgw
+*.safetensors
+*.partial
+*.log
+__pycache__/
+.pytest_cache/
+.coverage
+.DS_Store
+source/llama_int
+source/llama_int_spike
