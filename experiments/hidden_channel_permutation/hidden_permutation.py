@@ -20,8 +20,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import hmac
+import json
 import os
 import re
+import struct
 import sys
 import time
 from dataclasses import dataclass
@@ -36,9 +38,11 @@ from experiments.attention_head_permutation import (  # noqa: E402
     attention_permutation as matrix_io,
 )
 from token_permutation import (  # noqa: E402
+    COPY_CHUNK,
     MgwInfo,
     SpikeError,
     Tensor,
+    TokenMap,
     complement_spans,
     copy_file,
     generate_map,
@@ -58,6 +62,8 @@ LLAMA_LAYER_PATTERN = re.compile(
     r"self_attn\.(?:q_proj|k_proj|v_proj|o_proj)\.weight|"
     r"mlp\.(?:gate_proj|up_proj|down_proj)\.weight)$"
 )
+HIDDEN_ORDER_FORMAT = "int-llm-hidden-order-v1"
+HIDDEN_ORDER_DOMAIN = b"int-llm-explicit-hidden-order-v1\0"
 
 
 @dataclass(frozen=True)
@@ -215,6 +221,148 @@ def derive_hidden_map(base_key: bytes, plan: HiddenPlan):
     return generate_map(plan.hidden_dim, derived_key)
 
 
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as file_obj:
+        while chunk := file_obj.read(COPY_CHUNK):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def load_explicit_hidden_map(
+    path: Path,
+    plan: HiddenPlan,
+    *,
+    source: Path | None = None,
+    require_source_hash: bool = True,
+) -> TokenMap:
+    """Load one complete, source-bound residual-coordinate order.
+
+    ``new_to_old[j]`` names the original residual coordinate stored at physical
+    position ``j``. The optional metadata object is retained for layout tools
+    but deliberately ignored by this converter.
+    """
+
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise SpikeError(f"{path}: invalid UTF-8 JSON: {exc}") from exc
+    if not isinstance(document, dict):
+        raise SpikeError(f"{path}: top-level JSON value must be an object")
+
+    required = {
+        "format",
+        "source_sha256",
+        "family",
+        "hidden_dim",
+        "new_to_old",
+    }
+    allowed = required | {"metadata"}
+    fields = set(document)
+    missing = sorted(required - fields)
+    unexpected = sorted(fields - allowed)
+    if missing or unexpected:
+        details: list[str] = []
+        if missing:
+            details.append(f"missing fields {missing}")
+        if unexpected:
+            details.append(f"unexpected fields {unexpected}")
+        raise SpikeError(f"{path}: " + "; ".join(details))
+    if document["format"] != HIDDEN_ORDER_FORMAT:
+        raise SpikeError(
+            f"{path}: unsupported format {document['format']!r}; "
+            f"expected {HIDDEN_ORDER_FORMAT!r}"
+        )
+
+    source_sha256 = document["source_sha256"]
+    if not isinstance(source_sha256, str) or not re.fullmatch(
+        r"[0-9a-f]{64}", source_sha256
+    ):
+        raise SpikeError(f"{path}: source_sha256 must be 64 lowercase hex digits")
+    if require_source_hash:
+        if source is None:
+            raise AssertionError("source is required when checking source_sha256")
+        actual_sha256 = _sha256_file(source)
+        if actual_sha256 != source_sha256:
+            raise SpikeError(
+                f"{path}: source SHA-256 mismatch: expected {source_sha256}, "
+                f"got {actual_sha256}"
+            )
+    if document["family"] != plan.family:
+        raise SpikeError(f"{path}: family differs from checkpoint")
+    if document["hidden_dim"] != plan.hidden_dim:
+        raise SpikeError(f"{path}: hidden_dim differs from checkpoint")
+    if "metadata" in document and not isinstance(document["metadata"], dict):
+        raise SpikeError(f"{path}: metadata must be a JSON object")
+
+    values = document["new_to_old"]
+    if not isinstance(values, list) or len(values) != plan.hidden_dim:
+        actual = len(values) if isinstance(values, list) else "non-array"
+        raise SpikeError(
+            f"{path}: new_to_old length {actual} != {plan.hidden_dim}"
+        )
+    seen = bytearray(plan.hidden_dim)
+    new_to_old: list[int] = []
+    for new_id, old_id in enumerate(values):
+        if type(old_id) is not int:
+            raise SpikeError(f"{path}: new_to_old[{new_id}] must be an integer")
+        if old_id < 0 or old_id >= plan.hidden_dim:
+            raise SpikeError(
+                f"{path}: new_to_old[{new_id}]={old_id} outside "
+                f"[0, {plan.hidden_dim})"
+            )
+        if seen[old_id]:
+            raise SpikeError(f"{path}: duplicates original coordinate {old_id}")
+        seen[old_id] = 1
+        new_to_old.append(old_id)
+
+    old_to_new = [0] * plan.hidden_dim
+    for new_id, old_id in enumerate(new_to_old):
+        old_to_new[old_id] = new_id
+    family = plan.family.encode("ascii")
+    canonical = (
+        struct.pack("<II", plan.hidden_dim, len(family))
+        + family
+        + struct.pack(f"<{plan.hidden_dim}I", *new_to_old)
+    )
+    order_id = hashlib.sha256(HIDDEN_ORDER_DOMAIN + canonical).digest()[:16]
+    return TokenMap(
+        vocab_size=plan.hidden_dim,
+        key_id=order_id,
+        old_to_new=tuple(old_to_new),
+        new_to_old=tuple(new_to_old),
+    )
+
+
+def resolve_hidden_map(
+    plan: HiddenPlan,
+    source: Path,
+    *,
+    key_path: Path | None,
+    permutation_path: Path | None,
+    inverse: bool,
+) -> tuple[TokenMap, str]:
+    if (key_path is None) == (permutation_path is None):
+        raise SpikeError("provide exactly one of key_path or permutation_path")
+    if permutation_path is not None:
+        hidden_map = load_explicit_hidden_map(
+            permutation_path,
+            plan,
+            source=source,
+            require_source_hash=not inverse,
+        )
+        return hidden_map, f"explicit order {permutation_path}"
+
+    assert key_path is not None
+    base_key = key_path.read_bytes()
+    if not base_key:
+        raise SpikeError("key file is empty")
+    return (
+        derive_hidden_map(base_key, plan),
+        f"key {hashlib.sha256(base_key).hexdigest()[:32]}",
+    )
+
+
 def source_indices(hidden_map, inverse: bool) -> tuple[int, ...]:
     return hidden_map.old_to_new if inverse else hidden_map.new_to_old
 
@@ -248,14 +396,20 @@ def transform_vector(
 def convert_hidden(
     source: Path,
     destination: Path,
-    key_path: Path,
+    key_path: Path | None = None,
     *,
+    permutation_path: Path | None = None,
     inverse: bool = False,
 ) -> None:
     info = parse_mgw(source)
     plan = discover_hidden_plan(info)
-    base_key = key_path.read_bytes()
-    hidden_map = derive_hidden_map(base_key, plan)
+    hidden_map, map_description = resolve_hidden_map(
+        plan,
+        source,
+        key_path=key_path,
+        permutation_path=permutation_path,
+        inverse=inverse,
+    )
     indices = source_indices(hidden_map, inverse)
 
     if destination.exists():
@@ -281,7 +435,7 @@ def convert_hidden(
         f"operation:    "
         f"{'restore residual basis' if inverse else 'permute residual basis'}"
     )
-    print(f"key id:       {hashlib.sha256(base_key).hexdigest()[:32]}")
+    print(f"map source:   {map_description}")
 
     try:
         copy_file(source, partial)
@@ -361,7 +515,9 @@ def verify_vector(
 def verify_hidden(
     source: Path,
     destination: Path,
-    key_path: Path,
+    key_path: Path | None = None,
+    *,
+    permutation_path: Path | None = None,
 ) -> None:
     source_info = parse_mgw(source)
     destination_info = parse_mgw(destination)
@@ -375,8 +531,13 @@ def verify_hidden(
     ):
         raise SpikeError("source/destination model configs differ")
     plan = discover_hidden_plan(source_info)
-    base_key = key_path.read_bytes()
-    hidden_map = derive_hidden_map(base_key, plan)
+    hidden_map, _map_description = resolve_hidden_map(
+        plan,
+        source,
+        key_path=key_path,
+        permutation_path=permutation_path,
+        inverse=False,
+    )
     indices = source_indices(hidden_map, False)
 
     source_fd = os.open(source, os.O_RDONLY)
@@ -469,7 +630,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     convert.add_argument("--input", type=Path, required=True)
     convert.add_argument("--output", type=Path, required=True)
-    convert.add_argument("--key-file", type=Path, required=True)
+    convert_map = convert.add_mutually_exclusive_group(required=True)
+    convert_map.add_argument("--key-file", type=Path)
+    convert_map.add_argument(
+        "--permutation-file",
+        type=Path,
+        help="explicit int-llm-hidden-order-v1 JSON file",
+    )
     convert.add_argument(
         "--inverse", action="store_true", help="restore the original basis"
     )
@@ -479,7 +646,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     verify.add_argument("--input", type=Path, required=True)
     verify.add_argument("--output", type=Path, required=True)
-    verify.add_argument("--key-file", type=Path, required=True)
+    verify_map = verify.add_mutually_exclusive_group(required=True)
+    verify_map.add_argument("--key-file", type=Path)
+    verify_map.add_argument(
+        "--permutation-file",
+        type=Path,
+        help="explicit int-llm-hidden-order-v1 JSON file",
+    )
     return parser
 
 
@@ -492,10 +665,16 @@ def main() -> int:
             args.input,
             args.output,
             args.key_file,
+            permutation_path=args.permutation_file,
             inverse=args.inverse,
         )
     elif args.command == "verify":
-        verify_hidden(args.input, args.output, args.key_file)
+        verify_hidden(
+            args.input,
+            args.output,
+            args.key_file,
+            permutation_path=args.permutation_file,
+        )
     else:
         raise AssertionError(args.command)
     return 0

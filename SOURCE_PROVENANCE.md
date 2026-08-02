@@ -43,9 +43,11 @@ Repository-owned source files carry a 2026 copyright notice and the
 their pinned upstream bytes and notices; their license is provided in
 `source/LICENSE`. They were not rewritten merely to repeat a header.
 
-The licensing pass changed only comments in the following hash-pinned files.
-Frozen validation records continue to report the exact pre-header files that
-were executed:
+The initial licensing pass changed only comments in the following hash-pinned
+files. The MLP and hidden-coordinate tools later gained source-bound explicit
+order support; their current hashes therefore also include those post-record
+functional extensions. Frozen validation records continue to report the exact
+pre-header files that were executed:
 
 | File | Retained/pre-header SHA-256 | Current SHA-256 |
 | --- | --- | --- |
@@ -54,8 +56,16 @@ were executed:
 | `safetensors_permutation.py` | `64ca34d90f58c5fe149f5e9728342c876d4adc163de80b3ab70b343584f3f94c` | `15a575920dd2eedd9d0aaed06e4fb5ffb45b1fb12da9dc2b573b9d5f387b66d7` |
 | `experiments/mlp_neuron_permutation/mlp_permutation.py` | `2aec55c6bb2f9b7ddfc8f4e90f3a4c38cfdf668f281b89541bd9c845e7817210` | `14e3e8f3be4b3699d30c68c2e1e0cddddead292bdd5d5168e7b4e22f966ae569` |
 | `experiments/attention_head_permutation/attention_permutation.py` | `1a154c5f6890c223303fa9f42fae6472071254722cafc900e7c32c46041afd40` | `6e9a295c5f546d9093c465057c89cb63ab0e179f3ca964a879dfed4a9f8f63b6` |
-| `experiments/hidden_channel_permutation/hidden_permutation.py` | `0d858ba1ac6e8589e578d2b9dda5d8323d8ee08e9a323e6136d8a614351fc6f2` | `6c53b1be04eddea4e73323cb1e8938de0bf181f8c562e14e0d644de6a6e80a13` |
+| `experiments/hidden_channel_permutation/hidden_permutation.py` | `0d858ba1ac6e8589e578d2b9dda5d8323d8ee08e9a323e6136d8a614351fc6f2` | `bce2faffc4072f7b683d27f14b4a27e2f345b4704bbd707684325b5ee40e9305` |
 | `experiments/combined_coordinate_permutation/all_axis_verify.py` | `ace6cd0affa8cb83284b8263ba8b2f3c2e7270575a08640683a96d6459302c52` | `958d3065bc3406f28da55ab9635d97ec14ef119ca3fbea55fa0299f19bb4f5e8` |
 | `experiments/safetensors_coordinate_permutation/all_axis_safetensors.py` | `4feb6c87595a3ecbf29f6e524a132fedf9c46d66f2352c05c401fc61eb6995ed` | `e21a467b6f57c31ac40112ea0494a62c5c33a2d69221dc5fb6a2dbe4cc15e67c` |
 | `token_map.h` and `source/token_map.h` | `e324e097382e002802eebb4760f0b85924b1e351b3fe470ac9eb99755a1f1318` | `144c998a5a8cc2c92841119741cb46b1e2a05a8330ae132d21f1d67bf0843f5e` |
 | `source/Makefile` | `05ecc3523ae7548e93c29dc751a8b8e1d9c5c9888a8a8e32d54edeaa4f970ce7` | `08b7661b78b65a8b3ac518799bb4de47e2b0b228346a64584f8c832a7155c0c1` |
+
+The later explicit hidden-transposition generator is new repository-owned
+code and was not part of the retained TinyLlama run:
+
+```text
+experiments/hidden_channel_permutation/make_hidden_swap.py
+SHA-256 baa9d79874c22ae2a9c61b7e1b3613334d6debfb802bd891bdad4db61fe64de1
+```

@@ -32,6 +32,24 @@ RoPE-constrained transformation.
 All stored values remain Q16.48 `int64_t` bytes. The converter performs only
 row, column, and vector movement; it does no arithmetic on the weights.
 
+## Smallest whole-model move: swap two hidden coordinates
+
+Two arbitrary scalar weights cannot generally be exchanged without changing
+the function. A legal two-coordinate move is instead one global residual-basis
+transposition. For the committed 32-coordinate MicroGPT model, swapping hidden
+coordinates 0 and 31 propagates through all 9 learned matrices:
+
+| Stored tensor axis | Matrices | Physically different scalar positions |
+| --- | --- | ---: |
+| hidden columns | `wte`, `wpe`, `lm_head`, Q, K, V, `mlp_fc1` | 572 |
+| hidden rows | attention O, `mlp_fc2` | 320 |
+| **total** | **9/9 learned matrices** | **892/14,272** |
+
+The remaining scalar positions are unchanged because one transposition moves
+only two of 32 coordinate lanes. `tokenizer.uchars`, `rng.state`, headers, and
+tensor metadata remain byte-identical. This is a minimal visual example of the
+same global symmetry used by the full hidden-basis experiment.
+
 ## Staged gates
 
 ### 1. Committed MicroGPT checkpoint
@@ -108,6 +126,33 @@ python3 experiments/hidden_channel_permutation/hidden_permutation.py \
   --output toy.hidden-permuted.mgw \
   --key-file experiments/hidden_channel_permutation/toy-test-key.txt
 ```
+
+For a prescribed coordinate transposition, generate a source-bound explicit
+order and use it in place of `--key-file`:
+
+```sh
+python3 experiments/hidden_channel_permutation/make_hidden_swap.py \
+  --input source/model.mgw \
+  --output hidden-swap-0-31.json \
+  --left 0 --right 31
+
+python3 experiments/hidden_channel_permutation/hidden_permutation.py \
+  convert \
+  --input source/model.mgw \
+  --output toy.hidden-swap-0-31.mgw \
+  --permutation-file hidden-swap-0-31.json
+
+python3 experiments/hidden_channel_permutation/hidden_permutation.py \
+  verify \
+  --input source/model.mgw \
+  --output toy.hidden-swap-0-31.mgw \
+  --permutation-file hidden-swap-0-31.json
+```
+
+The JSON format is `int-llm-hidden-order-v1`.
+`new_to_old[new_physical_coordinate] = old_coordinate`; the array must contain
+every hidden-coordinate ID exactly once and is bound to the source checkpoint
+SHA-256. The inverse conversion uses the same file with `--inverse`.
 
 Run the committed MicroGPT, Llama/GQA, tied-head, inverse, tamper, and fallback
 gates with:

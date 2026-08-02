@@ -213,9 +213,19 @@ the complete checkpoint, including bytes that are not transformation targets.
 ## Explicit and possible layout uses
 
 A permutation can make a chosen equivalent coordinate order part of the stored
-checkpoint. Explicit order files currently cover vocabulary rows and MGW
-MLP-neuron axes. The SafeTensors all-axis path and the attention and residual-
-basis component tools still derive their internal maps from keys.
+checkpoint. Explicit order files currently cover vocabulary rows, MGW
+MLP-neuron axes, and the global MGW residual hidden basis. The SafeTensors
+all-axis path and the attention component tool still derive their internal maps
+from keys.
+
+The smallest global hidden-basis example swaps coordinates 0 and 31. This is
+not a swap of two isolated scalar weights: it moves the same two coordinate
+lanes through every learned matrix that consumes or produces the residual
+stream. On the committed MicroGPT checkpoint, all 9 learned matrices change,
+the direct verifier accepts every prescribed row and column, the inverse is
+byte-exact, and all 5,832 checked Q16.48 logits remain identical. See
+[`hidden_channel_permutation`](experiments/hidden_channel_permutation/) for the
+explicit-order format and commands.
 
 The small-model
 [`systematic_mlp_layout`](experiments/systematic_mlp_layout/) spike uses the
@@ -334,7 +344,7 @@ make test
 - `experiments/attention_head_permutation/` — GQA-aware whole-head MGW
   converter.
 - `experiments/hidden_channel_permutation/` — global residual-basis MGW
-  converter.
+  converter and explicit two-coordinate swap generator.
 - `experiments/combined_coordinate_permutation/` — direct composed-axis MGW
   verifiers.
 - `token_map.h` and `source/` — TPMAP C loader and pinned `int-llm` runtime

@@ -12,7 +12,9 @@ axis verification, an inverse path, and a complete-model TinyLlama record.
   MicroGPT, synthetic GQA/MQA fixtures, and all 22 TinyLlama layers.
 - [`hidden_channel_permutation/`](hidden_channel_permutation/) — one global
   residual-stream basis permutation compensated through every learned tensor,
-  while leaving Q/K output coordinates and RoPE layout canonical.
+  while leaving Q/K output coordinates and RoPE layout canonical; accepts
+  keyed maps or a source-bound explicit order and includes a minimal
+  two-coordinate transposition example.
 - [`combined_coordinate_permutation/`](combined_coordinate_permutation/) —
   direct verification of the vocabulary + MLP + attention composition and the
   final four-map MGW artifact covering all 201 learned tensors.

@@ -2,6 +2,7 @@
 # Copyright 2026 Nenad Mićić
 # SPDX-License-Identifier: Apache-2.0
 
+import json
 import os
 import shutil
 import struct
@@ -11,6 +12,7 @@ import unittest
 from pathlib import Path
 
 from experiments.hidden_channel_permutation import hidden_permutation as hp
+from experiments.hidden_channel_permutation import make_hidden_swap as hswap
 import test_attention_head_permutation as attention_test
 import token_permutation as tp
 
@@ -27,6 +29,12 @@ def wrap(value: int) -> int:
 
 
 class HiddenChannelPermutationTests(unittest.TestCase):
+    @staticmethod
+    def read_tensor_bytes(path: Path, tensor: tp.Tensor) -> bytes:
+        with path.open("rb") as file_obj:
+            file_obj.seek(tensor.data_offset)
+            return file_obj.read(tensor.byte_size)
+
     @staticmethod
     def read_matrix(path: Path, name: str) -> list[list[int]]:
         return attention_test.AttentionHeadPermutationTests.read_matrix(path, name)
@@ -250,6 +258,91 @@ class HiddenChannelPermutationTests(unittest.TestCase):
             ).stdout
             self.assertEqual(baseline, transformed)
             self.assertIn("logits_fnv64=1a0d733eab674a86", baseline)
+
+            order = temp / "hidden-swap-0-31.json"
+            order_document = hswap.build_swap_document(source, 0, 31)
+            order.write_text(
+                json.dumps(order_document, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(order_document["new_to_old"][0], 31)
+            self.assertEqual(order_document["new_to_old"][31], 0)
+
+            explicitly_swapped = temp / "explicitly-swapped.mgw"
+            explicitly_restored = temp / "explicitly-restored.mgw"
+            hp.convert_hidden(
+                source,
+                explicitly_swapped,
+                permutation_path=order,
+            )
+            hp.verify_hidden(
+                source,
+                explicitly_swapped,
+                permutation_path=order,
+            )
+            hp.convert_hidden(
+                explicitly_swapped,
+                explicitly_restored,
+                permutation_path=order,
+                inverse=True,
+            )
+            self.assertEqual(source.read_bytes(), explicitly_restored.read_bytes())
+            expected_changed_positions = {
+                "wte": 54,
+                "wpe": 16,
+                "lm_head": 54,
+                "layers.0.attn_wq": 64,
+                "layers.0.attn_wk": 64,
+                "layers.0.attn_wv": 64,
+                "layers.0.attn_wo": 64,
+                "layers.0.mlp_fc1": 256,
+                "layers.0.mlp_fc2": 256,
+            }
+            changed_positions: dict[str, int] = {}
+            for tensor in plan.tensors:
+                original_values = struct.unpack(
+                    f"<{tensor.num_elements}q",
+                    self.read_tensor_bytes(source, tensor),
+                )
+                swapped_values = struct.unpack(
+                    f"<{tensor.num_elements}q",
+                    self.read_tensor_bytes(explicitly_swapped, tensor),
+                )
+                changed_positions[tensor.name] = sum(
+                    left != right
+                    for left, right in zip(original_values, swapped_values)
+                )
+            self.assertEqual(changed_positions, expected_changed_positions)
+            self.assertEqual(sum(changed_positions.values()), 892)
+
+            explicitly_transformed = subprocess.run(
+                [str(executable), str(explicitly_swapped)],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout
+            self.assertEqual(baseline, explicitly_transformed)
+
+            invalid_order = temp / "invalid-hidden-order.json"
+            invalid_document = dict(order_document)
+            invalid_document["new_to_old"] = list(order_document["new_to_old"])
+            invalid_document["new_to_old"][1] = 31
+            invalid_order.write_text(
+                json.dumps(invalid_document) + "\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(tp.SpikeError, "duplicates original"):
+                hp.load_explicit_hidden_map(invalid_order, plan, source=source)
+
+            wrong_source = temp / "wrong-source-hidden-order.json"
+            wrong_source_document = dict(order_document)
+            wrong_source_document["source_sha256"] = "0" * 64
+            wrong_source.write_text(
+                json.dumps(wrong_source_document) + "\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(tp.SpikeError, "source SHA-256 mismatch"):
+                hp.load_explicit_hidden_map(wrong_source, plan, source=source)
 
     def test_llama_residual_basis_fixture_is_exact(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
