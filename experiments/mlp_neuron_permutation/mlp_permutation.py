@@ -22,8 +22,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import hmac
+import json
 import os
 import re
+import struct
 import sys
 import time
 from dataclasses import dataclass
@@ -59,6 +61,8 @@ LLAMA_PATTERN = re.compile(
     r"^model\.layers\.(\d+)\.mlp\."
     r"(gate_proj|up_proj|down_proj)\.weight$"
 )
+MLP_ORDER_FORMAT = "int-llm-mlp-order-v1"
+MLP_ORDER_DOMAIN = b"int-llm-explicit-mlp-order-v1\0"
 
 
 @dataclass(frozen=True)
@@ -177,6 +181,184 @@ def derive_layer_map(base_key: bytes, plan: MlpPlan) -> TokenMap:
     )
     layer_key = hmac.new(base_key, domain, hashlib.sha256).digest()
     return generate_map(plan.intermediate_dim, layer_key)
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as file_obj:
+        while chunk := file_obj.read(COPY_CHUNK):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def load_explicit_layer_maps(
+    path: Path,
+    plans: tuple[MlpPlan, ...],
+    *,
+    source: Path | None = None,
+    require_source_hash: bool = True,
+) -> dict[int, TokenMap]:
+    """Load a complete, source-bound per-layer physical neuron order.
+
+    ``new_to_old[j]`` names the original neuron stored at physical position
+    ``j``.  The optional metadata object is retained for profile/layout tools
+    but deliberately ignored by this converter.
+    """
+
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise SpikeError(f"{path}: invalid UTF-8 JSON: {exc}") from exc
+    if not isinstance(document, dict):
+        raise SpikeError(f"{path}: top-level JSON value must be an object")
+
+    required = {"format", "source_sha256", "layers"}
+    allowed = required | {"metadata"}
+    fields = set(document)
+    missing = sorted(required - fields)
+    unexpected = sorted(fields - allowed)
+    if missing or unexpected:
+        details: list[str] = []
+        if missing:
+            details.append(f"missing fields {missing}")
+        if unexpected:
+            details.append(f"unexpected fields {unexpected}")
+        raise SpikeError(f"{path}: " + "; ".join(details))
+    if document["format"] != MLP_ORDER_FORMAT:
+        raise SpikeError(
+            f"{path}: unsupported format {document['format']!r}; "
+            f"expected {MLP_ORDER_FORMAT!r}"
+        )
+    source_sha256 = document["source_sha256"]
+    if not isinstance(source_sha256, str) or not re.fullmatch(
+        r"[0-9a-f]{64}", source_sha256
+    ):
+        raise SpikeError(f"{path}: source_sha256 must be 64 lowercase hex digits")
+    if require_source_hash:
+        if source is None:
+            raise AssertionError("source is required when checking source_sha256")
+        actual_sha256 = _sha256_file(source)
+        if actual_sha256 != source_sha256:
+            raise SpikeError(
+                f"{path}: source SHA-256 mismatch: expected {source_sha256}, "
+                f"got {actual_sha256}"
+            )
+    if "metadata" in document and not isinstance(document["metadata"], dict):
+        raise SpikeError(f"{path}: metadata must be a JSON object")
+
+    layer_documents = document["layers"]
+    if not isinstance(layer_documents, list):
+        raise SpikeError(f"{path}: layers must be a JSON array")
+    expected_by_layer = {plan.layer: plan for plan in plans}
+    if len(layer_documents) != len(expected_by_layer):
+        raise SpikeError(
+            f"{path}: layer count {len(layer_documents)} != expected "
+            f"{len(expected_by_layer)}"
+        )
+
+    maps: dict[int, TokenMap] = {}
+    for position, layer_document in enumerate(layer_documents):
+        if not isinstance(layer_document, dict):
+            raise SpikeError(f"{path}: layers[{position}] must be an object")
+        expected_fields = {
+            "family",
+            "layer",
+            "intermediate_dim",
+            "new_to_old",
+        }
+        if set(layer_document) != expected_fields:
+            raise SpikeError(
+                f"{path}: layers[{position}] fields must be "
+                f"{sorted(expected_fields)}"
+            )
+        layer = layer_document["layer"]
+        if type(layer) is not int or layer not in expected_by_layer:
+            raise SpikeError(f"{path}: unsupported or duplicate layer {layer!r}")
+        if layer in maps:
+            raise SpikeError(f"{path}: duplicate layer {layer}")
+        plan = expected_by_layer[layer]
+        if layer_document["family"] != plan.family:
+            raise SpikeError(
+                f"{path}: layer {layer} family differs from checkpoint"
+            )
+        if layer_document["intermediate_dim"] != plan.intermediate_dim:
+            raise SpikeError(
+                f"{path}: layer {layer} intermediate_dim differs from checkpoint"
+            )
+
+        values = layer_document["new_to_old"]
+        if not isinstance(values, list) or len(values) != plan.intermediate_dim:
+            actual = len(values) if isinstance(values, list) else "non-array"
+            raise SpikeError(
+                f"{path}: layer {layer} new_to_old length {actual} != "
+                f"{plan.intermediate_dim}"
+            )
+        seen = bytearray(plan.intermediate_dim)
+        new_to_old: list[int] = []
+        for new_id, old_id in enumerate(values):
+            if type(old_id) is not int:
+                raise SpikeError(
+                    f"{path}: layer {layer} new_to_old[{new_id}] "
+                    "must be an integer"
+                )
+            if old_id < 0 or old_id >= plan.intermediate_dim:
+                raise SpikeError(
+                    f"{path}: layer {layer} new_to_old[{new_id}]={old_id} "
+                    f"outside [0, {plan.intermediate_dim})"
+                )
+            if seen[old_id]:
+                raise SpikeError(
+                    f"{path}: layer {layer} duplicates original neuron {old_id}"
+                )
+            seen[old_id] = 1
+            new_to_old.append(old_id)
+
+        old_to_new = [0] * plan.intermediate_dim
+        for new_id, old_id in enumerate(new_to_old):
+            old_to_new[old_id] = new_id
+        canonical = struct.pack(
+            f"<{plan.intermediate_dim + 2}I",
+            plan.layer,
+            plan.intermediate_dim,
+            *new_to_old,
+        )
+        order_id = hashlib.sha256(MLP_ORDER_DOMAIN + canonical).digest()[:16]
+        maps[layer] = TokenMap(
+            vocab_size=plan.intermediate_dim,
+            key_id=order_id,
+            old_to_new=tuple(old_to_new),
+            new_to_old=tuple(new_to_old),
+        )
+    return maps
+
+
+def resolve_layer_maps(
+    plans: tuple[MlpPlan, ...],
+    source: Path,
+    *,
+    key_path: Path | None,
+    permutation_path: Path | None,
+    inverse: bool,
+) -> tuple[dict[int, TokenMap], str]:
+    if (key_path is None) == (permutation_path is None):
+        raise SpikeError("provide exactly one of key_path or permutation_path")
+    if permutation_path is not None:
+        maps = load_explicit_layer_maps(
+            permutation_path,
+            plans,
+            source=source,
+            require_source_hash=not inverse,
+        )
+        return maps, f"explicit order {permutation_path}"
+
+    assert key_path is not None
+    base_key = key_path.read_bytes()
+    if not base_key:
+        raise SpikeError("key file is empty")
+    return (
+        {plan.layer: derive_layer_map(base_key, plan) for plan in plans},
+        f"key {hashlib.sha256(base_key).hexdigest()[:32]}",
+    )
 
 
 def source_indices(token_map: TokenMap, inverse: bool) -> tuple[int, ...]:
@@ -320,15 +502,20 @@ def transform_tensor(
 def convert_mlp(
     source: Path,
     destination: Path,
-    key_path: Path,
+    key_path: Path | None = None,
     *,
+    permutation_path: Path | None = None,
     inverse: bool = False,
 ) -> None:
     info = parse_mgw(source)
     plans = discover_mlp_plans(info)
-    base_key = key_path.read_bytes()
-    if not base_key:
-        raise SpikeError("key file is empty")
+    layer_maps, map_description = resolve_layer_maps(
+        plans,
+        source,
+        key_path=key_path,
+        permutation_path=permutation_path,
+        inverse=inverse,
+    )
 
     if destination.exists():
         raise SpikeError(f"refusing to overwrite existing output: {destination}")
@@ -346,7 +533,7 @@ def convert_mlp(
     print(f"architecture: {plans[0].family}")
     print(f"layers:       {len(plans)}")
     print(f"operation:    {'restore neurons' if inverse else 'permute neurons'}")
-    print(f"key id:       {hashlib.sha256(base_key).hexdigest()[:32]}")
+    print(f"map source:   {map_description}")
 
     try:
         copy_file(source, partial)
@@ -356,7 +543,7 @@ def convert_mlp(
             source_fd = os.open(source, os.O_RDONLY)
             destination_fd = os.open(partial, os.O_RDWR)
             for plan in plans:
-                token_map = derive_layer_map(base_key, plan)
+                token_map = layer_maps[plan.layer]
                 indices = source_indices(token_map, inverse)
                 moved = sum(
                     old_id != new_id
@@ -498,7 +685,9 @@ def _verify_columns_python(
 def verify_mlp(
     source: Path,
     destination: Path,
-    key_path: Path,
+    key_path: Path | None = None,
+    *,
+    permutation_path: Path | None = None,
 ) -> None:
     source_info = parse_mgw(source)
     destination_info = parse_mgw(destination)
@@ -507,15 +696,19 @@ def verify_mlp(
     if source_info.tensors != destination_info.tensors:
         raise SpikeError("source/destination tensor indexes differ")
     plans = discover_mlp_plans(source_info)
-    base_key = key_path.read_bytes()
-    if not base_key:
-        raise SpikeError("key file is empty")
+    layer_maps, _map_description = resolve_layer_maps(
+        plans,
+        source,
+        key_path=key_path,
+        permutation_path=permutation_path,
+        inverse=False,
+    )
 
     source_fd = os.open(source, os.O_RDONLY)
     destination_fd = os.open(destination, os.O_RDONLY)
     try:
         for plan in plans:
-            token_map = derive_layer_map(base_key, plan)
+            token_map = layer_maps[plan.layer]
             indices = token_map.new_to_old
             for tensor in plan.row_tensors:
                 if np is not None:
@@ -591,7 +784,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     convert.add_argument("--input", type=Path, required=True)
     convert.add_argument("--output", type=Path, required=True)
-    convert.add_argument("--key-file", type=Path, required=True)
+    convert_map = convert.add_mutually_exclusive_group(required=True)
+    convert_map.add_argument("--key-file", type=Path)
+    convert_map.add_argument(
+        "--permutation-file",
+        type=Path,
+        help="explicit int-llm-mlp-order-v1 JSON file",
+    )
     convert.add_argument(
         "--inverse", action="store_true", help="restore original neuron order"
     )
@@ -601,7 +800,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     verify.add_argument("--input", type=Path, required=True)
     verify.add_argument("--output", type=Path, required=True)
-    verify.add_argument("--key-file", type=Path, required=True)
+    verify_map = verify.add_mutually_exclusive_group(required=True)
+    verify_map.add_argument("--key-file", type=Path)
+    verify_map.add_argument(
+        "--permutation-file",
+        type=Path,
+        help="explicit int-llm-mlp-order-v1 JSON file",
+    )
     return parser
 
 
@@ -614,10 +819,16 @@ def main() -> int:
             args.input,
             args.output,
             args.key_file,
+            permutation_path=args.permutation_file,
             inverse=args.inverse,
         )
     elif args.command == "verify":
-        verify_mlp(args.input, args.output, args.key_file)
+        verify_mlp(
+            args.input,
+            args.output,
+            args.key_file,
+            permutation_path=args.permutation_file,
+        )
     else:
         raise AssertionError(args.command)
     return 0

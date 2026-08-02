@@ -210,12 +210,19 @@ coordinate with its prescribed source coordinate and separately require format
 metadata to remain byte-identical. Structural verification therefore covers
 the complete checkpoint, including bytes that are not transformation targets.
 
-## Possible layout uses
+## Explicit and possible layout uses
 
 A permutation can make a chosen equivalent coordinate order part of the stored
-checkpoint. The implemented explicit-order path currently covers vocabulary
-rows. Explicit profile-derived MLP, attention, and residual-basis order files
-are not yet implemented; those tools still derive their maps from keys.
+checkpoint. Explicit order files currently cover vocabulary rows and MGW
+MLP-neuron axes. The SafeTensors all-axis path and the attention and residual-
+basis component tools still derive their internal maps from keys.
+
+The small-model
+[`systematic_mlp_layout`](experiments/systematic_mlp_layout/) spike uses the
+explicit MGW MLP path to generate original, smooth, spread, and seeded-random
+orders. It measures exact adjacent-neuron weight-profile distance and verifies
+the complete Q16.48 function. It is a local-layout experiment, not a sparsity
+or performance claim.
 
 Possible follow-up experiments include:
 

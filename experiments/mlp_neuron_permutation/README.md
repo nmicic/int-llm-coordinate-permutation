@@ -107,6 +107,32 @@ python3 experiments/mlp_neuron_permutation/mlp_permutation.py verify \
   --key-file experiments/mlp_neuron_permutation/toy-test-key.txt
 ```
 
+For a prescribed physical order, replace `--key-file` with
+`--permutation-file`. The JSON uses
+`new_to_old[new_physical_neuron] = old_neuron`, is bound to the source model
+SHA-256, and must provide a complete bijection for every recognized layer:
+
+```json
+{
+  "format": "int-llm-mlp-order-v1",
+  "source_sha256": "<64 lowercase hex digits>",
+  "layers": [
+    {
+      "family": "microgpt",
+      "layer": 0,
+      "intermediate_dim": 128,
+      "new_to_old": [0, 1, 2]
+    }
+  ]
+}
+```
+
+The abbreviated array above is illustrative; an actual file must contain all
+128 IDs exactly once. The optional top-level `metadata` object can retain the
+profile definition and scores without affecting conversion. See
+[`../systematic_mlp_layout/`](../systematic_mlp_layout/) for a deterministic
+generator and complete four-layout exactness gate.
+
 Run the committed toy, Llama-style, inverse, tamper, and inference gates with:
 
 ```sh

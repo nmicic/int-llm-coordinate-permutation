@@ -19,6 +19,9 @@ axis verification, an inverse path, and a complete-model TinyLlama record.
 - [`safetensors_coordinate_permutation/`](safetensors_coordinate_permutation/)
   — one-pass, dtype-preserving FP-to-FP implementation of the same all-axis
   composition, with a full BF16 inverse and FP inference control.
+- [`systematic_mlp_layout/`](systematic_mlp_layout/) — derives explicit
+  original/smooth/spread/random MLP-neuron orders for the complete small MGW
+  fixture, verifies coordinated row/column movement, and runs the exact oracle.
 
 These are known model symmetries. The repository claims auditable tooling and
 validation evidence, not discovery of the algebra, encryption, or model
