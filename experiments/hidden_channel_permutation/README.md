@@ -154,6 +154,38 @@ The JSON format is `int-llm-hidden-order-v1`.
 every hidden-coordinate ID exactly once and is bound to the source checkpoint
 SHA-256. The inverse conversion uses the same file with `--inverse`.
 
+To compose `N` deterministic random transpositions, use `--random-swaps`
+(or its shorter alias `--swaps`) and a recorded seed:
+
+```sh
+python3 experiments/hidden_channel_permutation/make_hidden_swap.py \
+  --input source/model.mgw \
+  --output hidden-random-10000.json \
+  --random-swaps 10000 \
+  --seed hidden-layout-experiment-1
+```
+
+The generator starts from the identity order, swaps two distinct physical
+coordinate positions per iteration, and writes the final composed order. The
+checkpoint converter still runs once; it does not rewrite the model 10,000
+times. Repeated transpositions can cancel, so the reported number of coordinates
+that finally move can be smaller than twice the iteration count. The seed is
+stored in metadata for reproducibility and is not a secret or security key.
+
+For hidden width `H`, there are `H * (H - 1) / 2` possible single
+transpositions and `H!` possible final coordinate orders. Every final order can
+be expressed as transpositions; an intentionally chosen permutation needs at
+most `H - 1`, while a random-transposition sequence may be longer and may revisit
+the same final order. If the sequence length is fixed at exactly `N`, its final
+permutation parity is fixed by `N`, so many different swap sequences necessarily
+collapse to the same final layout.
+
+The retained
+[`2026-08-02` TinyLlama record](../../validation/2026-08-02-ubuntu-x86_64-hidden-random/)
+composes 10,000 random transpositions into one 2,048-coordinate order, verifies
+all 201 learned tensors, restores the full checkpoint byte-for-byte, and passes
+the 80/80-token inference gate.
+
 Run the committed MicroGPT, Llama/GQA, tied-head, inverse, tamper, and fallback
 gates with:
 

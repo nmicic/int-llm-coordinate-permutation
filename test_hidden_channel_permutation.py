@@ -323,6 +323,70 @@ class HiddenChannelPermutationTests(unittest.TestCase):
             ).stdout
             self.assertEqual(baseline, explicitly_transformed)
 
+            random_order = temp / "hidden-random-64.json"
+            random_document = hswap.build_random_swaps_document(
+                source,
+                64,
+                "hidden-random-test-v1",
+            )
+            self.assertEqual(
+                random_document["new_to_old"],
+                [
+                    27, 1, 4, 7, 25, 17, 10, 21,
+                    5, 12, 24, 3, 11, 14, 31, 30,
+                    23, 0, 6, 26, 9, 20, 16, 8,
+                    2, 18, 29, 13, 28, 22, 15, 19,
+                ],
+            )
+            self.assertEqual(
+                random_document["metadata"]["moved_coordinates"],
+                30,
+            )
+            self.assertEqual(
+                random_document,
+                hswap.build_random_swaps_document(
+                    source,
+                    64,
+                    "hidden-random-test-v1",
+                ),
+            )
+            random_order.write_text(
+                json.dumps(random_document, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            randomly_permuted = temp / "randomly-permuted.mgw"
+            randomly_restored = temp / "randomly-restored.mgw"
+            hp.convert_hidden(
+                source,
+                randomly_permuted,
+                permutation_path=random_order,
+            )
+            hp.verify_hidden(
+                source,
+                randomly_permuted,
+                permutation_path=random_order,
+            )
+            hp.convert_hidden(
+                randomly_permuted,
+                randomly_restored,
+                permutation_path=random_order,
+                inverse=True,
+            )
+            self.assertEqual(source.read_bytes(), randomly_restored.read_bytes())
+            random_transformed = subprocess.run(
+                [str(executable), str(randomly_permuted)],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout
+            self.assertEqual(baseline, random_transformed)
+            with self.assertRaisesRegex(tp.SpikeError, "count must be positive"):
+                hswap.build_random_swaps_document(
+                    source,
+                    0,
+                    "hidden-random-test-v1",
+                )
+
             invalid_order = temp / "invalid-hidden-order.json"
             invalid_document = dict(order_document)
             invalid_document["new_to_old"] = list(order_document["new_to_old"])

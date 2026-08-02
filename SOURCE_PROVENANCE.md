@@ -62,10 +62,10 @@ pre-header files that were executed:
 | `token_map.h` and `source/token_map.h` | `e324e097382e002802eebb4760f0b85924b1e351b3fe470ac9eb99755a1f1318` | `144c998a5a8cc2c92841119741cb46b1e2a05a8330ae132d21f1d67bf0843f5e` |
 | `source/Makefile` | `05ecc3523ae7548e93c29dc751a8b8e1d9c5c9888a8a8e32d54edeaa4f970ce7` | `08b7661b78b65a8b3ac518799bb4de47e2b0b228346a64584f8c832a7155c0c1` |
 
-The later explicit hidden-transposition generator is new repository-owned
-code and was not part of the retained TinyLlama run:
+The later explicit hidden-order generator is new repository-owned code and was
+not part of the original 2026-08-01 TinyLlama run:
 
 ```text
 experiments/hidden_channel_permutation/make_hidden_swap.py
-SHA-256 baa9d79874c22ae2a9c61b7e1b3613334d6debfb802bd891bdad4db61fe64de1
+SHA-256 bb6a36ea78d7dc8d708c0d1d8a8ca89379265902ef7109e81dba00aac943a0c2
 ```

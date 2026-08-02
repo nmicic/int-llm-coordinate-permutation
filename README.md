@@ -227,6 +227,11 @@ byte-exact, and all 5,832 checked Q16.48 logits remain identical. See
 [`hidden_channel_permutation`](experiments/hidden_channel_permutation/) for the
 explicit-order format and commands.
 
+The same generator can compose a requested number of deterministic random
+coordinate transpositions into one source-bound order. The converter applies
+that final permutation in a single checkpoint pass; intermediate rewrites are
+unnecessary.
+
 The small-model
 [`systematic_mlp_layout`](experiments/systematic_mlp_layout/) spike uses the
 explicit MGW MLP path to generate original, smooth, spread, and seeded-random
@@ -319,6 +324,12 @@ The retained TinyLlama records establish four different results:
 | BF16 SafeTensors | vocabulary only | 64,000 prescribed rows, byte-exact inverse, exact agreement with MGW-first conversion |
 | Q16.48 MGW | all axes | 201/201 learned tensors directly verified, 80/80 tokens |
 | BF16 SafeTensors | all axes | 201/201 learned tensors, byte-exact inverse, 48/48 top-1 FP control |
+
+An additional Q16.48 TinyLlama gate composed 10,000 deterministic random
+hidden-coordinate transpositions into one explicit order. It directly verified
+all 201 learned tensors, passed a complete-file inverse `cmp`, and matched 80/80
+reference tokens. See the
+[`2026-08-02` record](validation/2026-08-02-ubuntu-x86_64-hidden-random/).
 
 The final composed MGW artifact was verified directly against the original but
 was not retained through a second full 8.8 GB composed inverse artifact. Each
