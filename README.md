@@ -355,7 +355,7 @@ make test
 - `experiments/attention_head_permutation/` — GQA-aware whole-head MGW
   converter.
 - `experiments/hidden_channel_permutation/` — global residual-basis MGW
-  converter and explicit two-coordinate swap generator.
+  converter and explicit fixed or deterministic-random order generator.
 - `experiments/combined_coordinate_permutation/` — direct composed-axis MGW
   verifiers.
 - `token_map.h` and `source/` — TPMAP C loader and pinned `int-llm` runtime
@@ -395,8 +395,9 @@ system. See [`experiments/PRIOR_ART.md`](experiments/PRIOR_ART.md).
   not general model-quality guarantees.
 - FP top-1 equality is not guaranteed for arbitrary prompts or decoding paths.
 - No training or fine-tuning pipeline is implemented.
-- Explicit user-provided order currently covers only the vocabulary TPMAP; the
-  three internal-coordinate map families remain key-derived.
+- Explicit user-provided orders currently cover vocabulary rows, MGW
+  MLP-neuron axes, and the global MGW residual hidden basis. The attention
+  component and SafeTensors all-axis paths remain key-derived.
 - Model weights and tokenizers are not distributed here and retain their
   upstream licenses.
 - MGW, SafeTensors, TPMAP, and config inputs are trusted research inputs; the
