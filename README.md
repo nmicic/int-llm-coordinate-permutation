@@ -31,6 +31,23 @@ exact scope, hashes, and limitations.
 > A public base checkpoint makes the transformations especially easy to
 > analyze or recover. See [`SECURITY.md`](SECURITY.md).
 
+## Is coordinate permutation the same as quantization?
+
+No. They change different parts of the checkpoint representation.
+
+| Operation | Logical coordinate order | Stored scalar values | Relation to the original model |
+| --- | --- | --- | --- |
+| Coordinate permutation | reordered | copied bit-for-bit without modification | same mathematical function; FP execution may show reduction-order drift |
+| Quantization | normally unchanged | replaced by lower-precision approximations | generally an approximate function relative to the original |
+
+> Coordinate permutation changes where a stored value lives; quantization
+> changes the value stored at a coordinate.
+
+The two operations can be combined, but they are separate transformations and
+should be validated separately. Some production quantizers also pack or reorder
+weights for execution; that is an additional layout operation, not quantization
+itself.
+
 ## Start with standard SafeTensors weights
 
 Requirements are Python 3.10+ on a POSIX host. NumPy is optional for small
