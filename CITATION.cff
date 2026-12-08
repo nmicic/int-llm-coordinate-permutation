@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you use int-llm-coordinate-permutation, please cite this software revision."
+type: software
+title: "Reversible coordinate permutations for Llama checkpoints (int-llm-coordinate-permutation)"
+authors:
+  - family-names: "Mićić"
+    given-names: "Nenad"
+    orcid: "https://orcid.org/0009-0005-6816-8621"
+repository-code: "https://github.com/nmicic/int-llm-coordinate-permutation"
+commit: "0fd1a0f96d7fc6d2e51365b66d9dd757bf2d93a4"
+url: "https://github.com/nmicic/int-llm-coordinate-permutation/tree/0fd1a0f96d7fc6d2e51365b66d9dd757bf2d93a4"
+license: Apache-2.0
+abstract: >-
+  These tools reorder vocabulary rows, neurons, attention heads and residual
+  coordinates in Q16.48 MGW and floating-point SafeTensors checkpoints.
+  On TinyLlama-1.1B the BF16 all-axis inverse restored the original file
+  byte for byte. The CPU inference comparison kept all 48 tested top choices
+  while 1,248,623 of 1,536,000 reported logits changed.
+keywords:
+  - Llama
+  - coordinate permutation
+  - SafeTensors
+  - model verification
+  - reproducibility

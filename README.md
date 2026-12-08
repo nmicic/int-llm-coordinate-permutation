@@ -1,14 +1,12 @@
 # int-llm coordinate permutation
 
-A reversible model-layout toolkit for controlled experiments on vocabulary,
-neuron, attention-head, and hidden-coordinate ordering.
+**Reordering TinyLlama-1.1B’s vocabulary, neurons, attention heads and residual coordinates moved all 201 learned tensors.** Reversing the BF16 SafeTensors transformation restored the original checkpoint byte for byte. The Q16.48 version matched all 80 tested greedy tokens against the original integer model. [Transformation results](RESULTS.md)
 
-The project originated in the deterministic Q16.48
-[`int-llm`](https://github.com/nmicic/int-llm) runtime, but also includes direct
-BF16/F16/F32 SafeTensors implementations that move stored floating-point values
-without integer conversion. The integer path provides stronger exact-validation
-gates; the floating-point path makes the same transformations directly
-applicable to standard Hugging Face checkpoints.
+In a PyTorch CPU comparison of the BF16 checkpoints, the top choice stayed the same at all 48 positions. Of the 1,536,000 reported logits, 1,248,623 (81.3%) changed, with a maximum absolute difference of 0.5. Reordering the coordinates changes the order of floating-point additions. [Floating-point validation record](validation/2026-08-01-ubuntu-x86_64-all-axis-fp/README.md)
+
+The tools support Q16.48 MGW and BF16/F16/F32 SafeTensors. Run `make test` with Python 3.10+ and a C compiler for the small checkpoint fixtures. [Original C reference](https://github.com/nmicic/int-llm) · [Project article](https://huggingface.co/blog/nmicic/int-llm-coordinate-permutation)
+
+**Nenad Micic, Belgium** · [LinkedIn](https://be.linkedin.com/in/nenadmicic) · [ORCID](https://orcid.org/0009-0005-6816-8621) · [Citation and BibTeX](citation.md)
 
 Two scopes are implemented and deliberately kept distinct:
 
@@ -16,14 +14,6 @@ Two scopes are implemented and deliberately kept distinct:
 | --- | --- | --- |
 | Vocabulary only | all rows of the input embedding and any separately stored output head | `safetensors_permutation.py` and `token_permutation.py` |
 | All axes | vocabulary rows, SwiGLU neurons, GQA-aware whole heads, and the global residual hidden basis | `experiments/safetensors_coordinate_permutation/` and the MGW component tools under `experiments/` |
-
-On TinyLlama-1.1B-Chat-v1.0, the all-axis composition transformed all 201
-learned tensors. The Q16.48 model passed a direct prescribed-axis verifier and
-the same 80/80-token greedy gate as the original. The direct BF16 version
-restored the original checkpoint byte-for-byte; its FP inference control kept
-48/48 tested top-1 decisions while showing the expected small logit drift from
-changed floating-point reduction order. See [`RESULTS.md`](RESULTS.md) for the
-exact scope, hashes, and limitations.
 
 > [!IMPORTANT]
 > These are known exact-arithmetic parameter symmetries and reversible token
@@ -422,13 +412,21 @@ system. See [`experiments/PRIOR_ART.md`](experiments/PRIOR_ART.md).
 - No speedup, compression, cryptographic security, or novelty of the
   underlying symmetries is claimed.
 
-## Related projects and articles
+## Background
 
-- [Original `int-llm` repository](https://github.com/nmicic/int-llm)
-- [Original small model artifact](https://huggingface.co/nmicic/int-llm)
-- [Original `int-llm` article](https://huggingface.co/blog/nmicic/int-llm)
-- [`int-llm-precision-ladder` repository](https://github.com/nmicic/int-llm-precision-ladder)
-- [`int-llm-precision-ladder` article](https://huggingface.co/blog/nmicic/int-llm-precision-ladder)
+The C reference and precision ladder document the checkpoint and arithmetic used in the MGW comparisons. [Original model artifact](https://huggingface.co/nmicic/int-llm) · [Original int-llm article](https://huggingface.co/blog/nmicic/int-llm) · [Precision-ladder article](https://huggingface.co/blog/nmicic/int-llm-precision-ladder)
+
+## Related int-llm repositories
+
+| Repository | Contribution |
+| --- | --- |
+| [int-llm](https://github.com/nmicic/int-llm) | Provides the Q16.48 C reference for end-to-end MicroGPT training and TinyLlama-1.1B inference. |
+| [int-llm-precision-ladder](https://github.com/nmicic/int-llm-precision-ladder) | Converts TinyLlama to mixed F11/F12 two-byte weights and checks its greedy choices against the Q16.48 reference. |
+| [int-llm-q16-16](https://github.com/nmicic/int-llm-q16-16) | Measures how narrowing parameters, gradients and Adam moments changes MicroGPT training memory and held-out loss. |
+| [int-llm-sql](https://github.com/nmicic/int-llm-sql) | Runs integer MicroGPT inference inside SQLite and compares the generated output with the C reference. |
+| [int-llm-postscript](https://github.com/nmicic/int-llm-postscript) | Trains and samples MicroGPT in PostScript, reproducing the integer C checkpoint and training output byte for byte. |
+| [int-llm-brainfuck](https://github.com/nmicic/int-llm-brainfuck) | Generates Brainfuck programs for integer MicroGPT inference and training and records their results against C. |
+| [int-llm-viz](https://github.com/nmicic/int-llm-viz) | Shows the weights in a browser and replays all 122 recorded MicroGPT inference steps using BigInt. |
 
 ## License
 
