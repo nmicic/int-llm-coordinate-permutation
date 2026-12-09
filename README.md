@@ -6,7 +6,7 @@ In a PyTorch CPU comparison of the BF16 checkpoints, the top choice stayed the s
 
 The tools support Q16.48 MGW and BF16/F16/F32 SafeTensors. Run `make test` with Python 3.10+ and a C compiler for the small checkpoint fixtures. [Original C reference](https://github.com/nmicic/int-llm) · [Project article](https://huggingface.co/blog/nmicic/int-llm-coordinate-permutation)
 
-**Nenad Micic, Belgium** · [LinkedIn](https://be.linkedin.com/in/nenadmicic) · [ORCID](https://orcid.org/0009-0005-6816-8621) · [Citation and BibTeX](citation.md)
+**Nenad Micic, Belgium** · [LinkedIn](https://be.linkedin.com/in/nenadmicic) · [ORCID](https://orcid.org/0009-0005-6816-8621) · [Citation and BibTeX](citation.md) · [All versions on Zenodo](https://doi.org/10.5281/zenodo.25017385)
 
 Two scopes are implemented and deliberately kept distinct:
 
