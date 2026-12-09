@@ -1,14 +1,15 @@
 cff-version: 1.2.0
-message: "If you use int-llm-coordinate-permutation, please cite this software revision."
+message: "If you use int-llm-coordinate-permutation, please cite this release."
 type: software
 title: "Reversible coordinate permutations for Llama checkpoints (int-llm-coordinate-permutation)"
 authors:
   - family-names: "Mićić"
     given-names: "Nenad"
     orcid: "https://orcid.org/0009-0005-6816-8621"
+version: "0.1.0"
+date-released: "2026-12-09"
 repository-code: "https://github.com/nmicic/int-llm-coordinate-permutation"
-commit: "0fd1a0f96d7fc6d2e51365b66d9dd757bf2d93a4"
-url: "https://github.com/nmicic/int-llm-coordinate-permutation/tree/0fd1a0f96d7fc6d2e51365b66d9dd757bf2d93a4"
+url: "https://github.com/nmicic/int-llm-coordinate-permutation/tree/v0.1.0"
 license: Apache-2.0
 abstract: >-
   These tools reorder vocabulary rows, neurons, attention heads and residual
