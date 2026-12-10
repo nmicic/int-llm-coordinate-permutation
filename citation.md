@@ -1,6 +1,6 @@
 # How to cite int-llm-coordinate-permutation
 
-Mićić, Nenad (2026). *Reversible coordinate permutations for Llama checkpoints (int-llm-coordinate-permutation)*. Computer software, version 0.1.0. <https://github.com/nmicic/int-llm-coordinate-permutation> · <https://doi.org/10.5281/zenodo.25017386>
+Mićić, Nenad (2026). *Reversible coordinate permutations for Llama checkpoints (int-llm-coordinate-permutation)*. Computer software, version 0.1.0. <https://github.com/nmicic/int-llm-coordinate-permutation> · [Doi](https://doi.org/10.5281/zenodo.25017386)
 
 [Tagged release](https://github.com/nmicic/int-llm-coordinate-permutation/tree/v0.1.0) · [Source at revision `0fd1a0f`](https://github.com/nmicic/int-llm-coordinate-permutation/tree/0fd1a0f96d7fc6d2e51365b66d9dd757bf2d93a4) · [Citation metadata](CITATION.cff) · [Author’s ORCID](https://orcid.org/0009-0005-6816-8621)
 
