@@ -416,6 +416,10 @@ system. See [`experiments/PRIOR_ART.md`](experiments/PRIOR_ART.md).
 
 The C reference and precision ladder document the checkpoint and arithmetic used in the MGW comparisons. [Original model artifact](https://huggingface.co/nmicic/int-llm) · [Original int-llm article](https://huggingface.co/blog/nmicic/int-llm) · [Precision-ladder article](https://huggingface.co/blog/nmicic/int-llm-precision-ladder)
 
+## Cited by
+
+Jiacheng Guo (2026) names Nenad Micic and links this repository in reference 35 of *Function-Preserving Rescaling Forges Weight Signatures, Shifting GPT-6 Astra and GPT-6.1 Sol Toward Decoys on Maps, Not Full Weights*. [Public reference list](https://zenodo.org/records/24667094#additional-details) · [Doi](https://doi.org/10.5281/zenodo.24667094)
+
 <a name="related-int-llm-repositories"></a>
 
 ## All/Related int-llm repositories
